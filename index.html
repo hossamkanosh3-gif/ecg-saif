@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نبض كلينيك — منصة مراقبة تخطيط القلب والتليمتري (STM32 & ECG)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #f5f9fc;
+      --surface: #ffffff;
+      --ink-main: #0f172a;
+      --ink-muted: #475569;
+      --accent-red: #e11d48;
+      --accent-teal: #0d9488;
+    }
+
+    body {
+      font-family: 'Cairo', 'Inter', sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--ink-main);
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(225, 29, 72, 0.05) 0%, transparent 40%),
+        radial-gradient(circle at 88% 18%, rgba(13, 148, 136, 0.06) 0%, transparent 42%),
+        linear-gradient(180deg, #f8fbfe 0%, #eef5fa 100%);
+      min-height: 100vh;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    @keyframes pulseBeat {
+      0%, 100% { transform: scale(1); }
+      25% { transform: scale(1.16); }
+      45% { transform: scale(0.96); }
+    }
+
+    .heartbeat-anim {
+      animation: pulseBeat var(--beat-duration, 0.85s) infinite ease-in-out;
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-rose-100 selection:text-rose-900">
+  <!-- الحاوية الرئيسية للمنصة -->
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
+
+    <!-- شريط التنبيه الطبي التوضيحي العلوي -->
+    <div class="rounded-2xl bg-sky-50/90 border border-sky-200/80 px-4 py-2.5 text-xs sm:text-sm text-sky-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shadow-xs">
+      <div class="flex items-center gap-2 font-semibold">
+        <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sky-600 text-white shrink-0">
+          <!-- أيقونة معلومات طبية -->
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+        </span>
+        <span>تنويه طبي وهندسي: هذه المنصة نموذج توعوي وهندسي لمراقبة إشارات التليمتري (STM32 + ECG) ولا تُعد بديلاً عن التشخيص الطبي المعتمد أو الطوارئ.</span>
+      </div>
+      <span class="text-[11px] sm:text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-full self-start sm:self-auto shrink-0">
+        طوارئ القلب: اتصل بالإسعاف فوراً عند الأعراض الحادة
+      </span>
+    </div>
+
+    <!-- الهيدر الرئيسي وأزرار الاتصال والبلوتوث -->
+    <header class="rounded-3xl bg-white/95 border border-slate-200/90 shadow-sm p-4 sm:p-6">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="flex items-center gap-3.5">
+          <div class="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-rose-600 text-white shadow-md shadow-rose-500/20 shrink-0">
+            <!-- أيقونة قلب ونبض -->
+            <svg id="headerHeartIcon" class="w-7 h-7 heartbeat-anim" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+            </svg>
+            <span class="absolute -bottom-1 -left-1 h-4 w-4 rounded-full bg-teal-500 border-2 border-white"></span>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+                منصة نبض كلينيك للتخطيط القلبي
+              </h1>
+              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+                STM32 • ECG Telemetry
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+              متابعة فورية لمعدل النبض والنسبة المئوية، توزيع الحالات والخطورة، فروع ECG، ومراقب السيريال والبلوتوث
+            </p>
+          </div>
+        </div>
+
+        <!-- أزرار التحكم: Connect / Disconnect / Bluetooth -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div id="connectionBadge" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-100 text-slate-700 border border-slate-200 text-xs sm:text-sm font-bold">
+            <span id="connectionDot" class="h-2.5 w-2.5 rounded-full bg-slate-400"></span>
+            <span id="connectionText">غير متصل (وضع الاستعداد)</span>
+          </div>
+
+          <button id="btnConnect" type="button" class="px-4 py-2.5 rounded-2xl bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white text-xs sm:text-sm font-bold shadow-sm shadow-teal-600/20 transition flex items-center gap-1.5 cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+            </svg>
+            <span>Connect</span>
+          </button>
+
+          <button id="btnDisconnect" type="button" class="px-4 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-[0.99] text-rose-700 border border-rose-200 text-xs sm:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+            <span>Disconnect</span>
+          </button>
+
+          <button id="btnBluetooth" type="button" class="px-4 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white text-xs sm:text-sm font-bold shadow-sm shadow-indigo-600/20 transition flex items-center gap-1.5 cursor-pointer">
+            <!-- أيقونة بلوتوث -->
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10-5 5V2l5 5L7 17"/>
+            </svg>
+            <span>البلوتوث (BLE / داخلي)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- شريط اختيار السيناريوهات وحالة الأقطاب لاختبار المنصة ديناميكياً -->
+      <div class="mt-4 pt-4 border-t border-slate-100 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs font-bold text-slate-500 ml-1">محاكاة الحالات والسيناريوهات:</span>
+          <div id="scenarioButtons" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnToggleLeads" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer">
+            تبديل حالة الأقطاب (Leads Off / OK)
+          </button>
+          <span class="text-[11px] text-slate-400">يمكنك أيضاً إرسال سطور Serial/Bluetooth مباشرة من المراقب بالأسفل</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- بانر حالة الاستعداد الهادئة عند عدم وجود قياس نشط أو فصل الأقطاب -->
+    <section id="standbyBanner" class="rounded-3xl bg-gradient-to-l from-teal-50/90 via-white to-sky-50/90 border border-teal-200/80 p-4 sm:p-5 shadow-xs">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div class="flex items-start sm:items-center gap-3.5">
+          <div class="h-11 w-11 rounded-2xl bg-teal-600/10 text-teal-700 border border-teal-200 flex items-center justify-center shrink-0">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-extrabold px-2 py-0.5 rounded-full bg-teal-600 text-white">STANDBY</span>
+              <h2 id="standbyTitle" class="text-base sm:text-lg font-extrabold text-slate-900">
+                مستعد لقراءة حالة القلب — قرّب الجهاز إلى جسمك وثبّت الأقطاب
+              </h2>
+            </div>
+            <p id="standbySubtitle" class="text-xs sm:text-sm text-slate-600 mt-0.5">
+              لا توجد قراءة نشطة أو الأقطاب غير مثبتة بعد؛ لن يتم عرض أي تنبيه مرضي حتى يتم تثبيت الأقطاب واستقبال إشارة قلبية واضحة.
+            </p>
+          </div>
+        </div>
+        <button id="btnQuickAttach" type="button" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-bold shrink-0 transition cursor-pointer">
+          تثبيت الأقطاب وبدء القراءة
+        </button>
+      </div>
+    </section>
+
+    <!-- الصف الرئيسي: مؤشرات النبض والنسبة المئوية + المربعان السريريان (المرض المتوقع والمطلوب فعله) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+
+      <!-- بطاقة معدل ضربات القلب والنسبة المئوية والقياسات الخام (4 أعمدة) -->
+      <div class="lg:col-span-4 rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-4">
+        <div>
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-slate-400">معدل ضربات القلب</span>
+            <span id="severityPill" class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+              في الانتظار
+            </span>
+          </div>
+
+          <div class="mt-3 flex items-baseline justify-between gap-2">
+            <div class="flex items-baseline gap-2">
+              <span id="bpmValue" class="text-4xl sm:text-5xl font-extrabold text-slate-900 tabular-nums">--</span>
+              <span class="text-sm font-bold text-slate-500">BPM</span>
+            </div>
+
+            <!-- عرض ضربات القلب كنسبة مئوية -->
+            <div class="text-left">
+              <div class="text-[11px] font-bold text-slate-400">النسبة المئوية</div>
+              <div id="hrPercentValue" class="text-2xl sm:text-3xl font-extrabold text-teal-600 tabular-nums">--%</div>
+            </div>
+          </div>
+
+          <!-- شريط النسبة المئوية لمعدل النبض -->
+          <div class="mt-3">
+            <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden border border-slate-200/70">
+              <div id="hrPercentBar" class="h-full rounded-full bg-teal-500 transition-all duration-300" style="width: 0%;"></div>
+            </div>
+            <div class="flex justify-between text-[10px] font-semibold text-slate-400 mt-1 tabular-nums">
+              <span>0% (0 BPM)</span>
+              <span>30% (60)</span>
+              <span>50% (100)</span>
+              <span>75% (150)</span>
+              <span>100% (200+ BPM)</span>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-1">
+              مقياس النسبة: يُحسب كنسبة مئوية من نطاق مرجعي حتى 200 BPM لتسهيل متابعة الشدة والسرعة.
+            </p>
+          </div>
+        </div>
+
+        <!-- القراءات التفصيلية القادمة من STM32 / ECG -->
+        <div class="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 text-center tabular-nums">
+          <div class="rounded-2xl bg-slate-50 p-2.5 border border-slate-200/60">
+            <div class="text-[11px] text-slate-500 font-semibold">Raw ADC</div>
+            <div id="rawValue" class="text-sm sm:text-base font-extrabold text-slate-800 mt-0.5">--</div>
+          </div>
+          <div class="rounded-2xl bg-slate-50 p-2.5 border border-slate-200/60">
+            <div class="text-[11px] text-slate-500 font-semibold">الجهد (V)</div>
+            <div id="voltValue" class="text-sm sm:text-base font-extrabold text-slate-800 mt-0.5">--</div>
+          </div>
+          <div class="rounded-2xl bg-slate-50 p-2.5 border border-slate-200/60">
+            <div class="text-[11px] text-slate-500 font-semibold">الأقطاب LO+/LO-</div>
+            <div id="leadsStateText" class="text-sm sm:text-base font-extrabold text-slate-800 mt-0.5">-- / --</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- المربعان الأساسيان: (1) المرض المتوقع و (2) المطلوب فعله الآن (8 أعمدة) -->
+      <div class="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4">
+
+        <!-- الرسالة الأولى: نوع المرض المتوقع / الحالة المحتملة -->
+        <div id="conditionBox" class="rounded-3xl bg-white border-2 border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <span class="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                <span class="h-2 w-2 rounded-full bg-rose-500"></span>
+                الرسالة الأولى: المرض المتوقع / الحالة
+              </span>
+              <span id="rangeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                نطاق القراءة: --
+              </span>
+            </div>
+
+            <h3 id="expectedConditionTitle" class="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug">
+              في وضع الاستعداد — لا يوجد تشخيص معروض
+            </h3>
+            <p id="expectedConditionSub" class="text-xs font-bold text-slate-500 mt-0.5">
+              Standby / Awaiting Sensor Contact
+            </p>
+
+            <p id="expectedConditionDesc" class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-3">
+              عندما تكون الأقطاب غير مثبتة أو لا توجد قراءة نشطة، تبقى المنصة في وضع الاستعداد الهادئ لتطلب منك تقريب الجهاز وتثبيت الأقطاب أولاً.
+            </p>
+          </div>
+
+          <!-- تنبيه احتمالية السكتة القلبية عند الحالات الحرجة / القصوى -->
+          <div id="arrestRiskBanner" class="mt-4 rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
+            <span class="font-extrabold">احتمالية السكتة القلبية (Cardiac Arrest Risk):</span>
+            <span id="arrestRiskText">غير مفعّلة في وضع الاستعداد؛ ترتفع بشدة عند اضطرابات النظم البطينية الخطيرة (مثل VF / VT المتسارع) أو الهبوط/التوقف الحاد للنبض.</span>
+          </div>
+        </div>
+
+        <!-- الرسالة الثانية: المطلوب فعله الآن / خطوات التصرف -->
+        <div id="actionBox" class="rounded-3xl bg-white border-2 border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <span class="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                <span class="h-2 w-2 rounded-full bg-teal-600"></span>
+                الرسالة الثانية: المطلوب فعله الآن
+              </span>
+              <span id="urgencyBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                مستوى التصرف: --
+              </span>
+            </div>
+
+            <h3 id="actionTitle" class="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug">
+              قرّب الجهاز إلى جسمك وثبّت الأقطاب جيداً
+            </h3>
+
+            <ul id="actionStepsList" class="mt-3 space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed list-disc pr-4">
+              <li>تأكد من ملامسة الأقطاب (LA, RA, LL) للجلد بشكل نظيف ومستقر.</li>
+              <li>تأكد من عدم وجود حركة زائدة أو أسلاك مفكوكة حتى تظهر إشارة واضحة.</li>
+              <li>بمجرد ثبات القراءة ستظهر الحالة المتوقعة وخطوات التصرف المناسبة تلقائياً.</li>
+            </ul>
+          </div>
+
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <span>مرجع إرشادي: بروتوكولات القلب والطوارئ (AHA / ESC)</span>
+            <span id="activeCodeTag" class="font-mono font-bold text-slate-600">STATE: IDLE</span>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- قسم قراءة فروع الـ ECG (أحمر / أخضر / أصفر) + مصفوفة توزيع الأمراض الـ 8 حسب الخطورة والرينج -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+
+      <!-- قراءة فروع الـ ECG بالألوان (أخضر / أصفر / أحمر) - 5 أعمدة -->
+      <div class="lg:col-span-5 rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-sm space-y-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">قراءة فروع الـ ECG</h2>
+            <p class="text-xs text-slate-500">حالة كل فرع/موجة تتحدث تلقائياً حسب الإشارة والسيناريو</p>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11px] font-bold">
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span class="h-2 w-2 rounded-full bg-emerald-500"></span>أخضر
+            </span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+              <span class="h-2 w-2 rounded-full bg-amber-500"></span>أصفر
+            </span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+              <span class="h-2 w-2 rounded-full bg-rose-500"></span>أحمر
+            </span>
+          </div>
+        </div>
+
+        <div id="ecgBranchesGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+      </div>
+
+      <!-- جدول توزيع الأمراض الـ 8 والوضع الطبيعي عبر الرينجات والخطورة - 7 أعمدة -->
+      <div class="lg:col-span-7 rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">خريطة الرينجات وتوزيع الحالات والخطورة</h2>
+            <p class="text-xs text-slate-500">مرتبة من النطاق الطبيعي والبطء/النبضات المبكرة إلى التسارع والجلطة وصولاً لأعلى خطورة (VF واحتمالية السكتة القلبية)</p>
+          </div>
+          <span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-full self-start">
+            أعلى خطورة: السكتة القلبية / VF
+          </span>
+        </div>
+
+        <div class="overflow-x-auto custom-scroll">
+          <table class="w-full text-right border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-500 bg-slate-50/80">
+                <th class="py-2 px-2.5 font-extrabold rounded-tr-xl">الخطورة</th>
+                <th class="py-2 px-2.5 font-extrabold">الحالة / المرض</th>
+                <th class="py-2 px-2.5 font-extrabold">نطاق النبض / النمط</th>
+                <th class="py-2 px-2.5 font-extrabold rounded-tl-xl">اختبار</th>
+              </tr>
+            </thead>
+            <tbody id="conditionsMatrixBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- الجراف الحي السفلي + مربع السيريال الصغير على الجانب -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+
+      <!-- الجراف الحي لإشارة ECG ومعدل النبض (8 أعمدة) -->
+      <div class="lg:col-span-8 rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">الجراف الحي لموجة ECG ومعدل النبض</h2>
+            <p class="text-xs text-slate-500">رسم لحظي لموجة التخطيط (P - QRS - T / ST) ومسار النبض</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="chartModeLabel" class="text-xs font-bold px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-200 tabular-nums">
+              وضع الاستعداد (No Signal)
+            </span>
+            <button id="btnClearGraph" type="button" class="px-3 py-1 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+              مسح الجراف
+            </button>
+          </div>
+        </div>
+
+        <div class="relative w-full h-64 sm:h-72 rounded-2xl bg-slate-950 overflow-hidden border border-slate-800 shadow-inner">
+          <canvas id="ecgCanvas" class="w-full h-full block"></canvas>
+          <div class="absolute top-2.5 right-3 flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-300 bg-slate-900/75 px-3 py-1 rounded-full backdrop-blur-xs">
+            <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>موجة ECG</span>
+            <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-amber-400"></span>تحذير / ST</span>
+            <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-rose-500"></span>حرج / خطر</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- مربع السيريال الصغير الجانبي (4 أعمدة) -->
+      <div class="lg:col-span-4 rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-2.5">
+            <div>
+              <h2 class="text-base font-extrabold text-slate-900">مربع السيريال (Serial)</h2>
+              <p class="text-[11px] text-slate-500">115200 baud • قراءة حية أو إدخال يدوي</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btnPauseSerial" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+                إيقاف مؤقت
+              </button>
+              <button id="btnClearSerial" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 transition cursor-pointer">
+                مسح
+              </button>
+            </div>
+          </div>
+
+          <div id="serialOutput" class="h-48 sm:h-52 rounded-2xl bg-slate-900 text-emerald-300 font-mono text-[11px] leading-relaxed p-3 overflow-y-auto custom-scroll border border-slate-800 select-all"></div>
+        </div>
+
+        <!-- إرسال سطر سيريال لاختبار التحليل مباشرة -->
+        <form id="serialInjectForm" class="mt-3 flex items-center gap-2">
+          <input
+            id="serialInjectInput"
+            type="text"
+            placeholder="مثال: BPM=165 LO+=0 LO-=0 RAW=2450 ST=HIGH"
+            class="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+          <button type="submit" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold shrink-0 transition cursor-pointer">
+            إرسال
+          </button>
+        </form>
+      </div>
+
+    </section>
+
+    <!-- مرجع بنات البلوتوث وكود STM32 الجاهز -->
+    <section class="rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-sm">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900">توصيل البلوتوث على STM32 وبنات الربط (Bluetooth Pins)</h2>
+          <p class="text-xs text-slate-500">يدعم الاتصال عبر Web Bluetooth (BLE) وكذلك إرشاد الربط للبلوتوث الداخلي / الكلاسيكي (HC-05 / HC-06 / ESP32 Serial)</p>
+        </div>
+        <button id="btnCopyBtCode" type="button" class="px-3.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold self-start sm:self-auto transition cursor-pointer">
+          نسخ كود إرسال البلوتوث لـ STM32
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div class="rounded-2xl bg-indigo-50/60 border border-indigo-100 p-3.5">
+          <div class="font-extrabold text-indigo-900 mb-1.5">1. بنات البلوتوث على STM32 (USART1)</div>
+          <ul class="space-y-1 text-slate-700 font-mono">
+            <li>• <span class="font-bold">PA9 (TX1)</span> &rarr; RX في موديول البلوتوث</li>
+            <li>• <span class="font-bold">PA10 (RX1)</span> &rarr; TX في موديول البلوتوث</li>
+            <li>• <span class="font-bold">3.3V</span> &rarr; VCC (أو 5V حسب الموديول)</li>
+            <li>• <span class="font-bold">GND</span> &rarr; GND المشترك</li>
+          </ul>
+        </div>
+
+        <div class="rounded-2xl bg-teal-50/60 border border-teal-100 p-3.5">
+          <div class="font-extrabold text-teal-900 mb-1.5">2. الفرق بين البلوتوث الداخلي و BLE</div>
+          <p class="text-slate-700 leading-relaxed">
+            المتصفحات الحديثة تدعم <strong>Web Bluetooth (BLE / GATT)</strong> مباشرة من زر البلوتوث، بينما <strong>البلوتوث الداخلي / الكلاسيكي (Classic SPP)</strong> يتم إقرانه من إعدادات نظام الجهاز ثم تمريره عبر منفذ تسلسلي/جسر أو إدخال سطوره في مربع السيريال.
+          </p>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 text-slate-100 p-3.5 font-mono text-[11px] overflow-x-auto custom-scroll">
+          <div class="text-teal-300 font-bold mb-1">// STM32 Serial1 -> Bluetooth</div>
+          <pre id="stm32BtSnippet" class="leading-relaxed">Serial1.begin(9600);
+// مثال إرسال سطر مقروء:
+Serial1.print("BPM="); Serial1.print(bpm);
+Serial1.print(" LO+="); Serial1.print(loPlus);
+Serial1.print(" LO-="); Serial1.print(loMinus);
+Serial1.print(" RAW="); Serial1.println(rawVal);</pre>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- نافذة البلوتوث التفاعلية (Web Bluetooth + البلوتوث الداخلي / الكلاسيكي) -->
+  <div id="btModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
+    <div class="w-full max-w-lg rounded-3xl bg-white border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2.5">
+          <span class="h-9 w-9 rounded-2xl bg-indigo-600 text-white flex items-center justify-center">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10-5 5V2l5 5L7 17"/>
+            </svg>
+          </span>
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">إعدادات الاتصال بالبلوتوث</h3>
+            <p class="text-xs text-slate-500">اتصال BLE المباشر أو ربط البلوتوث الداخلي للجهاز</p>
+          </div>
+        </div>
+        <button id="btnCloseBtModal" type="button" class="h-8 w-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <div id="btStatusBox" class="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
+        جاري فحص دعم المتصفح للبلوتوث...
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button id="btnBleScan" type="button" class="p-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-right transition cursor-pointer">
+          <div class="text-sm font-extrabold">اتصال بلوتوث منخفض الطاقة (BLE)</div>
+          <div class="text-[11px] text-indigo-100 mt-0.5">البحث عن أجهزة BLE القريبة عبر المتصفح</div>
+        </button>
+
+        <button id="btnInternalBtGuide" type="button" class="p-3.5 rounded-2xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 text-right transition cursor-pointer">
+          <div class="text-sm font-extrabold">البلوتوث الداخلي / الكلاسيكي</div>
+          <div class="text-[11px] text-teal-700 mt-0.5">تفعيل وضع استقبال البلوتوث الداخلي في المنصة</div>
+        </button>
+      </div>
+
+      <div class="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1.5">
+        <div class="font-extrabold text-slate-800">بنات البلوتوث المقترحة في STM32:</div>
+        <div class="font-mono text-[11px] text-slate-700">TX1 = PA9 | RX1 = PA10 | VCC = 3.3V/5V | GND = GND</div>
+        <div id="btToastMessage" class="text-xs font-bold text-teal-700 pt-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * بيانات السيناريوهات والأمراض الـ 8 موزعة حسب الرينجات والخطورة
+     * ملحوظة: وضع (standby) لا يعرض أي تشخيص مرضي ويطلب تقريب الجهاز وتثبيت الأقطاب.
+     */
+    const SCENARIOS = [
+      {
+        id: 'standby',
+        label: 'وضع الاستعداد (بدون أقطاب)',
+        shortTag: 'STANDBY',
+        severity: 'استعداد',
+        severityColor: 'slate',
+        rangeLabel: 'لا توجد قراءة نشطة',
+        bpm: null,
+        raw: 0,
+        volt: 0.0,
+        loPlus: 1,
+        loMinus: 1,
+        leadsOff: true,
+        stElevation: false,
+        stWarning: false,
+        arrestRisk: 'غير مفعّلة في وضع الاستعداد؛ ترتفع بشدة عند اضطرابات النظم البطينية الخطيرة (مثل VF / VT) أو توقف النبض.',
+        conditionTitle: 'مستعد لقراءة حالة القلب — لا يوجد تشخيص معروض',
+        conditionSub: 'Standby Mode • Awaiting Electrode Contact',
+        conditionDesc: 'الجهاز في وضع الاستعداد الهادئ. يرجى تقريب الجهاز إلى جسمك وتثبيت الأقطاب (LA, RA, LL) بشكل صحيح لبدء قراءة الإشارة وتقييم الحالة.',
+        actionTitle: 'قرّب الجهاز إلى جسمك وثبّت الأقطاب الآن',
+        actionSteps: [
+          'قرّب الحساس إلى الصدر أو الأطراف المخصصة وثبّت الأقطاب بإحكام على جلد نظيف.',
+          'تأكد من سلامة أسلاك LO+ و LO- و OUTPUT وتغذية 3.3V.',
+          'بمجرد ثبات الإشارة ستظهر الحالة المتوقعة وخطوات التصرف تلقائياً.'
+        ],
+        branches: {
+          leadI: { state: 'red', text: 'غير متصل (LA/RA)' },
+          leadII: { state: 'red', text: 'غير متصل (LL/RA)' },
+          leadIII: { state: 'red', text: 'غير متصل (LL/LA)' },
+          pWave: { state: 'yellow', text: 'بانتظار الإشارة' },
+          qrs: { state: 'yellow', text: 'بانتظار النبض' },
+          stSeg: { state: 'yellow', text: 'في الانتظار' }
+        }
+      },
+      {
+        id: 'normal',
+        label: 'الوضع الطبيعي (60–100 BPM)',
+        shortTag: 'NORMAL SINUS',
+        severity: 'طبيعي',
+        severityColor: 'emerald',
+        rangeLabel: '60 – 100 BPM (منتظم)',
+        bpm: 74,
+        raw: 1820,
+        volt: 1.47,
+        loPlus: 0,
+        loMinus: 0,
+        leadsOff: false,
+        stElevation: false,
+        stWarning: false,
+        arrestRisk: 'منخفضة جداً في النظم الجيبي الطبيعي المنتظم دون أعراض مقلقة.',
+        conditionTitle: 'الوضع الطبيعي (Normal Sinus Rhythm)',
+        conditionSub: 'إيقاع قلبي جيبي منتظم ضمن المعدل الطبيعي للراحة',
+        conditionDesc: 'معدل ضربات القلب منتظم ضمن النطاق الطبيعي (60–100 نبضة/دقيقة) وموجات التخطيط متناسقة.',
+        actionTitle: 'الحالة مستقرة — استمر في المتابعة الروتينية',
+        actionSteps: [
+          'حافظ على الهدوء والجلوس المريح أثناء القياس للحصول على أدق موجة.',
+          'استمر في نمط الحياة الصحي والمتابعة الدورية مع طبيبك عند الحاجة.',
+          'إذا ظهرت أي دوخة أو ألم بالصدر مفاجئ، أعد القياس واطلب تقييماً طبياً.'
+        ],
+        branches: {
+          leadI: { state: 'green', text: 'طبيعي / سليم' },
+          leadII: { state: 'green', text: 'واضح ومستقر' },
+          leadIII: { state: 'green', text: 'متوازن' },
+          pWave: { state: 'green', text: 'موجة P طبيعية' },
+          qrs: { state: 'green', text: 'مركب QRS منتظم' },
+          stSeg: { state: 'green', text: 'خط ST مستوٍ' }
+        }
+      },
+      {
+        id: 'bradycardia',
+        label: 'Bradycardia (< 60 BPM)',
+        shortTag: 'BRADYCARDIA',
+        severity: 'تنبيه متوسط',
+        severityColor: 'amber',
+        rangeLabel: 'أقل من 60 BPM (بطء النبض)',
+        bpm: 46,
+        raw: 1510,
+        volt: 1.22,
+        loPlus: 0,
+        loMinus: 0,
+        leadsOff: false,
+        stElevation: false,
+        stWarning: false,
+        arrestRisk: 'قد ترتفع إذا كان البطء شديداً (< 40 BPM) أو مصحوباً بهبوط ضغط أو إغماء.',
+        conditionTitle: 'بطء ضربات القلب — Bradycardia',
+        conditionSub: 'معدل النبض أقل من 60 نبضة/دقيقة',
+        conditionDesc: 'يُلاحظ تباطؤ في سرعة ضربات القلب عن المعدل الطبيعي؛ قد يكون فسيولوجياً لدى الرياضيين أو ناتجاً عن اضطراب توصيل أو دواء أو إجهاد.',
+        actionTitle: 'اجلس أو استلقِ فوراً وراقب الأعراض بحذر',
+        actionSteps: [
+          'توقف عن أي مجهود بدني واجلس أو استلقِ لتفادي السقوط عند الشعور بدوخة.',
+          'تحقق من وجود دوخة شديدة، زغللة، ضيق تنفس، ألم بالصدر، أو إغماء وشيك.',
+          'اطلب رعاية طبية عاجلة فوراً إذا كانت الأعراض واضحة أو النبض منخفضاً جداً (< 40 BPM).'
+        ],
+        branches: {
+          leadI: { state: 'yellow', text: 'تباطؤ الإيقاع' },
+          leadII: { state: 'yellow', text: 'تباعد النبضات' },
+          leadIII: { state: 'green', text: 'مستقر نسبياً' },
+          pWave: { state: 'green', text: 'موجة P موجودة' },
+          qrs: { state: 'yellow', text: 'معدل QRS بطيء' },
+          stSeg: { state: 'green', text: 'بدون ارتفاع ST' }
+        }
+      },
+      {
+        id: 'pacs_pvcs',
+        label: 'PACs / PVCs (نبضات مبكرة)',
+        shortTag: 'PACs / PVCs',
+        severity: 'تنبيه متوسط',
+        severityColor: 'amber',
+        rangeLabel: '60 – 105 BPM مع نبضات مبكرة',
+        bpm: 82,
+        raw: 2140,
+        volt: 1.72,
+        loPlus: 0,
+        loMinus: 0,
+        leadsOff: false,
+        stElevation: false,
+        stWarning: true,
+        arrestRisk: 'منخفضة غالباً في النبضات المبكرة المعزولة، لكنها تحتاج تقييماً إذا تكررت بكثافة أو مع مرض قلبي.',
+        conditionTitle: 'انقباضات أذينية / بطينية مبكرة — PACs & PVCs',
+        conditionSub: 'Premature Atrial Contractions (PACs) & Premature Ventricular Contractions (PVCs)',
+        conditionDesc: 'ظهور نبضات سابقة لأوانها يتبعها أحياناً وقفة تعويضية قصيرة؛ ترتبط غالباً بالتوتر أو الكافيين أو قلة النوم أو اضطراب الشوارد.',
+        actionTitle: 'ابقَ هادئاً وابتعد عن المنبهات وراجع طبيباً',
+        actionSteps: [
+          'خذ نفساً عميقاً وهادئاً وتجنب الكافيين والنيكوتين والمنبهات والضغط العصبي.',
+          'سجّل توقيت الشعور بالخفقان أو "سقطة النبض" وأي أعراض مرافقة.',
+          'راجع طبيب القلب لتقييمها، وتوجه للطوارئ إذا صاحبها ألم صدري أو دوخة شديدة.'
+        ],
+        branches: {
+          leadI: { state: 'yellow', text: 'نبضة مبكرة متقطعة' },
+          leadII: { state: 'yellow', text: 'فترة تعويضية' },
+          leadIII: { state: 'green', text: 'مقبول' },
+          pWave: { state: 'yellow', text: 'PAC: موجة P مبكرة' },
+          qrs: { state: 'yellow', text: 'PVC: مركب مبكر/عريض' },
+          stSeg: { state: 'green', text: 'مستقر' }
+        }
+      },
+      {
+        id: 'afib',
+        label: 'Atrial Fibrillation (AFib)',
+        shortTag: 'AFib',
+        severity: 'خطورة مرتفعة',
+        severityColor: 'orange',
+        rangeLabel: '100 – 150 BPM (إيقاع غير منتظم)',
+        bpm: 124,
+        raw: 2290,
+        volt: 1.85,
+        loPlus: 0,
+        loMinus: 0,
+        leadsOff: false,
+        stElevation: false,
+        stWarning: true,
+        arrestRisk: 'متوسطة إلى مرتفعة إذا تسارع النبض بشدة أو تزامن مع نقص تروية أو قصور قلبي؛ تزيد خطر الجلطات على المدى القريب/البعيد.',
+        conditionTitle: 'الرجفان الأذيني — Atrial Fibrillation (AFib)',
+        conditionSub: 'عدم انتظام واضح في النبض مع تسارع غالباً',
+        conditionDesc: 'تضطرب الإشارات الكهربائية في الأذينين فتصبح المسافات بين النبضات غير منتظمة وغالباً أسرع من الطبيعي.',
+        actionTitle: 'اجلس في راحة وتجنب المجهود واطلب تقييماً طبياً عاجلاً',
+        actionSteps: [
+          'اجلس أو استلقِ بهدوء وتوقف عن أي نشاط بدني أو توتر إضافي.',
+          'تجنب المنبهات والكافيين واشرب ماءً باعتدال إذا لم يكن هناك قيد طبي.',
+          'اطلب رعاية طبية عاجلة، واتصل بالإسعاف فوراً إذا ظهر ألم بالصدر أو نهجان حاد أو إغماء.'
+        ],
+        branches: {
+          leadI: { state: 'yellow', text: 'R-R غير منتظم' },
+          leadII: { state: 'red', text: 'تذبذب خط الأساس' },
+          leadIII: { state: 'yellow', text: 'عدم انتظام واضح' },
+          pWave: { state: 'red', text: 'غياب موجات P واضحة' },
+          qrs: { state: 'yellow', text: 'تباعد غير منتظم' },
+          stSeg: { state: 'yellow', text: 'يحتاج متابعة' }
+        }
+      },
+      {
+        id: 'atrial_flutter',
+        label: 'Atrial Flutter (الرفرفة الأذينية)',
+        shortTag: 'A-FLUTTER',
+        severity: 'خطورة مرتفعة',
+        severityColor: 'orange',
+        rangeLabel: '120 – 155 BPM (نمط منشاري سريع)',
+        bpm: 145,
+        raw: 2380,
+        volt: 1.92,
+        loPlus: 0,
+        loMinus: 0,
+        leadsOff: false,
+        stElevation: false,
+        stWarning: true,
+        arrestRisk: 'مرتفعة إذا انتقلت النبضات بسرعة عالية للبطينين أو سببت هبوط ضغط أو نقص تروية.',
+        conditionTitle: 'الرفرفة الأذينية — Atrial Flutter',
+        conditionSub: 'دائرة كهربائية سريعة ومنتظمة نسبياً في الأذين',
+        conditionDesc: 'يندفع النبض الأذيني بسرعة عالية (غالباً حول 150 نبضة/دقيقة مع توصيل 2:1) مما يرفع سرعة ضربات القلب بشكل ملحوظ.',
+        actionTitle: 'توقف عن المجهود واسترح واطلب تدخلاً طبياً سريعاً',
+        actionSteps: [
+          'استلقِ أو اجلس في وضع مريح وتجنب أي حركة مفاجئة أو مجهود عضلي.',
+          'راقب سرعة النبض والضغط والوعي، ولا تتناول أدوية دون إشراف طبي.',
+          'توجه للطوارئ أو اطلب الإسعاف فوراً عند وجود ألم بالصدر أو ضيق تنفس أو دوخة.'
+        ],
+        branches: {
+          leadI: { state: 'yellow', text: 'تسارع منتظم نسبياً' },
+          leadII: { state: 'red', text: 'موجات رفرفة سريعة' },
+          leadIII: { state: 'yellow', text: 'إيقاع متسارع' },
+          pWave: { state: 'red', text: 'نمط سن المنشار (Flutter)' },
+          qrs: { state: 'yellow', text: 'معدل مرتفع (~145)' },
+          stSeg: { state: 'yellow', text: 'مراقبة مطلوبة' }
+        }
+      },
+      {
+        id: 'stemi_alert',
+        label: 'STEMI / تنبيه قدوم STEMI (جلطة القلب)',
+        shortTag: 'STEMI ALERT',
+        severity: 'طوارئ قصوى',
+        severityColor: 'rose',
+        rangeLabel: 'ارتفاع مقطع ST أو تنبيه مبكر لـ STEMI',
+        bpm: 118,
+        raw: 2890,
+        volt: 2.33,
+        loPlus: 0,
+        loMinus: 0,
+        leadsOff: false,
+        stElevation: true,
+        stWarning: true,
+        arrestRisk: 'مرتفعة جداً؛ قد تتطور جلطة القلب الحادة (STEMI) أو ما يسبقها من نقص تروية حاد إلى اضطراب نظم قاتل أو سكتة قلبية.',
+        conditionTitle: 'جلطة القلب الحادة (STEMI) وتنبيه احتمالية قدوم STEMI',
+        conditionSub: 'ST-Segment Elevation Myocardial Infarction & Pre-STEMI Warning',
+        conditionDesc: 'رصد إشارة تحذيرية مرتفعة على مقطع ST / مؤشرات الإجهاد الإقفاري؛ قد يشير ذلك إلى بداية أو حدوث انسداد حاد في الشريان التاجي (تنبيه قدوم STEMI أو STEMI نشط).',
+        actionTitle: 'اتصل بالإسعاف فوراً ولا تقُد السيارة بنفسك وتوقف عن أي مجهود',
+        actionSteps: [
+          'اتصل برقم الطوارئ / الإسعاف فوراً في بلدك واطلب توجهاً عاجلاً لأقرب مركز قسطرة/طوارئ.',
+          'توقف عن أي مجهود فوراً واجلس أو استلقِ في وضع مريح، ولا تقُد السيارة بنفسك.',
+          'إذا كنت مع مصاب وتوقف عن الاستجابة والتنفس الطبيعي، ابدأ الإنعاش القلبي الرئوي (CPR) واستخدم جهاز AED فوراً.'
+        ],
+        branches: {
+          leadI: { state: 'red', text: 'انحراف / إجهاد' },
+          leadII: { state: 'red', text: 'ارتفاع ST واضح' },
+          leadIII: { state: 'red', text: 'تنبيه نقص تروية' },
+          pWave: { state: 'yellow', text: 'إجهاد أذيني' },
+          qrs: { state: 'yellow', text: 'تغير التوصيل' },
+          stSeg: { state: 'red', text: 'ارتفاع ST / STEMI!' }
+        }
+      },
+      {
+        id: 'vt',
+        label: 'Ventricular Tachycardia (VT)',
+        shortTag: 'VT (HIGH)',
+        severity: 'طوارئ قصوى',
+        severityColor: 'rose',
+        rangeLabel: '150 – 200+ BPM (تسارع بطيني خطير)',
+        bpm: 172,
+        raw: 3120,
+        volt: 2.51,
+        loPlus: 0,
+        loMinus: 0,
+        leadsOff: false,
+        stElevation: false,
+        stWarning: true,
+        arrestRisk: 'مرتفعة للغاية؛ قد يتحول التسارع البطيني إلى رجفان بطيني (VF) أو توقف نبض وسكتة قلبية خلال ثوانٍ أو دقائق.',
+        conditionTitle: 'تسارع القلب البطيني — Ventricular Tachycardia (VT)',
+        conditionSub: 'إيقاع بطيني سريع وعالي الخطورة',
+        conditionDesc: 'تسارع خطير صادر من البطينين يقلل من كفاءة ضخ الدم إلى الجسم والدماغ وقد يتدهور سريعاً إلى عدم استقرار أو سكتة قلبية.',
+        actionTitle: 'اطلب الإسعاف فوراً وابقَ في راحة تامة وجهّز AED / CPR',
+        actionSteps: [
+          'اطلب الإسعاف / الطوارئ فوراً دون أي تأخير وتوقف عن أي حركة.',
+          'اجلس أو استلقِ بأمان، واطلب من أي شخص قريب البقاء معك وتجهيز أقرب جهاز مزيل رجفان (AED).',
+          'إذا فقد الشخص وعيه أو توقف تنفسه الطبيعي، ابدأ ضغطات الصدر (CPR) فوراً وشغّل جهاز AED.'
+        ],
+        branches: {
+          leadI: { state: 'red', text: 'تسارع بطيني حاد' },
+          leadII: { state: 'red', text: 'معدل مرتفع جداً' },
+          leadIII: { state: 'red', text: 'اضطراب حاد' },
+          pWave: { state: 'red', text: 'انفصال أذيني/بطيني' },
+          qrs: { state: 'red', text: 'QRS عريض وسريع' },
+          stSeg: { state: 'red', text: 'تشوه ثانوي حاد' }
+        }
+      },
+      {
+        id: 'vf_arrest',
+        label: 'Ventricular Fibrillation (VF) & احتمالية السكتة القلبية',
+        shortTag: 'VF / ARREST RISK',
+        severity: 'أعلى خطورة (حرجة)',
+        severityColor: 'rose',
+        rangeLabel: 'فوضى نبض بطيني / احتمالية السكتة القلبية',
+        bpm: 196,
+        raw: 3680,
+        volt: 2.97,
+        loPlus: 0,
+        loMinus: 0,
+        leadsOff: false,
+        stElevation: true,
+        stWarning: true,
+        arrestRisk: 'احتمالية السكتة القلبية قصوى وحرجة جداً؛ الرجفان البطيني (VF) يوقف الضخ الفعال للدم وقد يمثل سكتة قلبية وشيكة أو قائمة.',
+        conditionTitle: 'الرجفان البطيني (VF) واحتمالية السكتة القلبية — أخطر مرحلة',
+        conditionSub: 'Ventricular Fibrillation & High Probability of Sudden Cardiac Arrest',
+        conditionDesc: 'أعلى مستوى خطورة في القائمة: إشارات بطينية فوضوية غير فعالة تؤدي إلى فشل ضخ الدم، وتُعد احتمالية السكتة القلبية هنا حرجة للغاية وتستدعي تدخلاً فورياً في كل ثانية.',
+        actionTitle: 'حالة حرجة للغاية: اتصل بالإسعاف وابدأ CPR واستخدم AED فوراً',
+        actionSteps: [
+          'اتصل بالإسعاف / الطوارئ فوراً واطلب من شخص آخر إحضار جهاز مزيل الرجفان الخارجي (AED).',
+          'افحص الاستجابة والتنفس الطبيعي فوراً: إذا كان الشخص فاقداً للوعي ولا يتنفس طبيعياً، ابدأ ضغطات الصدر القوية والسريعة (CPR) فوراً.',
+          'شغّل جهاز AED فور وصوله واتبع أوامره الصوتية بدقة مع تقليل فترات توقف الضغطات.'
+        ],
+        branches: {
+          leadI: { state: 'red', text: 'فوضى إشارة (VF)' },
+          leadII: { state: 'red', text: 'انعدام انتظام حاد' },
+          leadIII: { state: 'red', text: 'خطورة قصوى' },
+          pWave: { state: 'red', text: 'غير مميزة' },
+          qrs: { state: 'red', text: 'موجات غير منتظمة' },
+          stSeg: { state: 'red', text: 'حرج جداً / خطر توقف' }
+        }
+      }
+    ];
+
+    // حالة التطبيق الحالية
+    const state = {
+      connected: true,
+      bluetoothMode: 'وضع الاستعداد / محاكاة',
+      currentScenarioId: 'standby',
+      serialPaused: false,
+      serialLines: [],
+      wavePhase: 0,
+      ecgHistory: [],
+      lastBeatTime: performance.now()
+    };
+
+    // عناصر DOM
+    const el = {
+      btnConnect: document.getElementById('btnConnect'),
+      btnDisconnect: document.getElementById('btnDisconnect'),
+      btnBluetooth: document.getElementById('btnBluetooth'),
+      btnToggleLeads: document.getElementById('btnToggleLeads'),
+      btnQuickAttach: document.getElementById('btnQuickAttach'),
+      connectionBadge: document.getElementById('connectionBadge'),
+      connectionDot: document.getElementById('connectionDot'),
+      connectionText: document.getElementById('connectionText'),
+      scenarioButtons: document.getElementById('scenarioButtons'),
+      standbyBanner: document.getElementById('standbyBanner'),
+      standbyTitle: document.getElementById('standbyTitle'),
+      standbySubtitle: document.getElementById('standbySubtitle'),
+      bpmValue: document.getElementById('bpmValue'),
+      hrPercentValue: document.getElementById('hrPercentValue'),
+      hrPercentBar: document.getElementById('hrPercentBar'),
+      severityPill: document.getElementById('severityPill'),
+      rawValue: document.getElementById('rawValue'),
+      voltValue: document.getElementById('voltValue'),
+      leadsStateText: document.getElementById('leadsStateText'),
+      conditionBox: document.getElementById('conditionBox'),
+      actionBox: document.getElementById('actionBox'),
+      rangeBadge: document.getElementById('rangeBadge'),
+      urgencyBadge: document.getElementById('urgencyBadge'),
+      expectedConditionTitle: document.getElementById('expectedConditionTitle'),
+      expectedConditionSub: document.getElementById('expectedConditionSub'),
+      expectedConditionDesc: document.getElementById('expectedConditionDesc'),
+      arrestRiskBanner: document.getElementById('arrestRiskBanner'),
+      arrestRiskText: document.getElementById('arrestRiskText'),
+      actionTitle: document.getElementById('actionTitle'),
+      actionStepsList: document.getElementById('actionStepsList'),
+      activeCodeTag: document.getElementById('activeCodeTag'),
+      ecgBranchesGrid: document.getElementById('ecgBranchesGrid'),
+      conditionsMatrixBody: document.getElementById('conditionsMatrixBody'),
+      serialOutput: document.getElementById('serialOutput'),
+      btnPauseSerial: document.getElementById('btnPauseSerial'),
+      btnClearSerial: document.getElementById('btnClearSerial'),
+      serialInjectForm: document.getElementById('serialInjectForm'),
+      serialInjectInput: document.getElementById('serialInjectInput'),
+      canvas: document.getElementById('ecgCanvas'),
+      chartModeLabel: document.getElementById('chartModeLabel'),
+      btnClearGraph: document.getElementById('btnClearGraph'),
+      headerHeartIcon: document.getElementById('headerHeartIcon'),
+      btModal: document.getElementById('btModal'),
+      btnCloseBtModal: document.getElementById('btnCloseBtModal'),
+      btStatusBox: document.getElementById('btStatusBox'),
+      btnBleScan: document.getElementById('btnBleScan'),
+      btnInternalBtGuide: document.getElementById('btnInternalBtGuide'),
+      btToastMessage: document.getElementById('btToastMessage'),
+      btnCopyBtCode: document.getElementById('btnCopyBtCode'),
+      stm32BtSnippet: document.getElementById('stm32BtSnippet')
+    };
+
+    function getCurrentScenario() {
+      return SCENARIOS.find((s) => s.id === state.currentScenarioId) || SCENARIOS[0];
+    }
+
+    // حساب النسبة المئوية للنبض من مقياس مرجعي (0 إلى 200 BPM)
+    function computeHrPercent(bpm) {
+      if (typeof bpm !== 'number' || Number.isNaN(bpm)) return null;
+      const pct = Math.round(Math.min(100, Math.max(0, (bpm / 200) * 100)));
+      return pct;
+    }
+
+    // أزرار السيناريوهات وجدول توزيع الأمراض الـ 8
+    function buildScenarioUI() {
+      el.scenarioButtons.innerHTML = '';
+      SCENARIOS.forEach((sc) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.scenarioId = sc.id;
+        btn.textContent = sc.label;
+        btn.className = 'scenario-btn px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer';
+        btn.addEventListener('click', () => {
+          state.connected = true;
+          state.currentScenarioId = sc.id;
+          renderAll();
+        });
+        el.scenarioButtons.appendChild(btn);
+      });
+
+      // بناء مصفوفة الحالات في الجدول (باستثناء standby لتركيز الجدول على النطاقات والحالات الـ 8 + الطبيعي)
+      el.conditionsMatrixBody.innerHTML = '';
+      SCENARIOS.filter((s) => s.id !== 'standby').forEach((sc, idx) => {
+        const tr = document.createElement('tr');
+        tr.dataset.rowId = sc.id;
+        tr.className = 'hover:bg-slate-50/90 transition';
+
+        let badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        if (sc.severityColor === 'amber') badgeClass = 'bg-amber-50 text-amber-800 border-amber-200';
+        if (sc.severityColor === 'orange') badgeClass = 'bg-orange-50 text-orange-800 border-orange-200';
+        if (sc.severityColor === 'rose') badgeClass = 'bg-rose-50 text-rose-800 border-rose-200 font-extrabold';
+
+        const isLastCritical = sc.id === 'vf_arrest';
+        tr.innerHTML = `
+          <td class="py-2 px-2.5 whitespace-nowrap">
+            <span class="text-[11px] px-2 py-0.5 rounded-full border ${badgeClass}">
+              ${idx + 1}. ${sc.severity}
+            </span>
+          </td>
+          <td class="py-2 px-2.5 font-bold text-slate-800 ${isLastCritical ? 'text-rose-700' : ''}">
+            ${sc.label}
+          </td>
+          <td class="py-2 px-2.5 text-xs text-slate-600 tabular-nums">${sc.rangeLabel}</td>
+          <td class="py-2 px-2.5">
+            <button type="button" onclick="selectScenario('${sc.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-600 hover:text-white text-slate-700 text-xs font-bold transition cursor-pointer">
+              معاينة
+            </button>
+          </td>
+        `;
+        el.conditionsMatrixBody.appendChild(tr);
+      });
+    }
+
+    window.selectScenario = function (id) {
+      state.connected = true;
+      state.currentScenarioId = id;
+      renderAll();
+    };
+
+    // تحديث بطاقات فروع الـ ECG بالألوان (أخضر / أصفر / أحمر)
+    function renderEcgBranches(sc) {
+      const branchesMeta = [
+        { key: 'leadI', title: 'فرع Lead I (LA - RA)', sub: 'التوصيل الأفقي العلوي' },
+        { key: 'leadII', title: 'فرع Lead II (LL - RA)', sub: 'محور القلب الأساسي' },
+        { key: 'leadIII', title: 'فرع Lead III (LL - LA)', sub: 'التوصيل السفلي الجانبي' },
+        { key: 'pWave', title: 'موجة P (انقباض الأذين)', sub: 'النشاط الأذيني الكهربائي' },
+        { key: 'qrs', title: 'مركب QRS (البطينان)', sub: 'انقباض البطينين الرئيسي' },
+        { key: 'stSeg', title: 'مقطع ST (التروية / الإقفار)', sub: 'مراقبة التروية والـ STEMI' }
+      ];
+
+      const colorMap = {
+        green: {
+          card: 'bg-emerald-50/75 border-emerald-200',
+          dot: 'bg-emerald-500',
+          badge: 'bg-emerald-600 text-white'
+        },
+        yellow: {
+          card: 'bg-amber-50/80 border-amber-200',
+          dot: 'bg-amber-500',
+          badge: 'bg-amber-500 text-white'
+        },
+        red: {
+          card: 'bg-rose-50/85 border-rose-200',
+          dot: 'bg-rose-600',
+          badge: 'bg-rose-600 text-white'
+        }
+      };
+
+      el.ecgBranchesGrid.innerHTML = '';
+      branchesMeta.forEach((b) => {
+        const info = sc.branches[b.key] || { state: 'yellow', text: 'غير محدد' };
+        const style = colorMap[info.state] || colorMap.yellow;
+
+        const box = document.createElement('div');
+        box.className = `rounded-2xl border p-3 transition-colors duration-300 ${style.card}`;
+        box.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-900">${b.title}</span>
+            <span class="h-2.5 w-2.5 rounded-full shrink-0 ${style.dot}"></span>
+          </div>
+          <div class="text-[11px] text-slate-500 mt-0.5">${b.sub}</div>
+          <div class="mt-2 inline-block text-[11px] font-bold px-2 py-0.5 rounded-lg ${style.badge}">
+            ${info.text}
+          </div>
+        `;
+        el.ecgBranchesGrid.appendChild(box);
+      });
+    }
+
+    // تحديث الواجهة بالكامل حسب الحالة الحالية
+    function renderAll() {
+      const sc = getCurrentScenario();
+      const isStandby = !state.connected || sc.id === 'standby' || sc.leadsOff;
+
+      // شارة الاتصال العلوية
+      if (!state.connected) {
+        el.connectionDot.className = 'h-2.5 w-2.5 rounded-full bg-rose-500';
+        el.connectionText.textContent = 'غير متصل (Disconnected)';
+        el.connectionBadge.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-rose-50 text-rose-700 border border-rose-200 text-xs sm:text-sm font-bold';
+      } else if (isStandby) {
+        el.connectionDot.className = 'h-2.5 w-2.5 rounded-full bg-teal-500';
+        el.connectionText.textContent = `متصل • وضع الاستعداد (${state.bluetoothMode})`;
+        el.connectionBadge.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-teal-50 text-teal-800 border border-teal-200 text-xs sm:text-sm font-bold';
+      } else {
+        el.connectionDot.className = 'h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse';
+        el.connectionText.textContent = `نشط • ${sc.shortTag}`;
+        el.connectionBadge.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs sm:text-sm font-bold';
+      }
+
+      // تمييز زر السيناريو النشط
+      document.querySelectorAll('.scenario-btn').forEach((btn) => {
+        const active = btn.dataset.scenarioId === sc.id && state.connected;
+        btn.className = active
+          ? 'scenario-btn px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-900 text-white border border-slate-900 shadow-xs transition cursor-pointer'
+          : 'scenario-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition cursor-pointer';
+      });
+
+      // تمييز الصف النشط في الجدول
+      document.querySelectorAll('#conditionsMatrixBody tr').forEach((tr) => {
+        const active = tr.dataset.rowId === sc.id && !isStandby;
+        tr.classList.toggle('bg-teal-50/70', active);
+      });
+
+      // بانر وضع الاستعداد
+      if (isStandby) {
+        el.standbyBanner.classList.remove('hidden');
+        el.standbyTitle.textContent = !state.connected
+          ? 'تم فصل الاتصال — مستعد لقراءة حالة القلب عند الاتصال وتقريب الجهاز'
+          : 'مستعد لقراءة حالة القلب — قرّب الجهاز إلى جسمك وثبّت الأقطاب';
+        el.standbySubtitle.textContent =
+          'لا يتم عرض أي تشخيص مرضي أثناء وضع الاستعداد أو عند فصل الأقطاب؛ ثبّت الأقطاب على الجسم لتظهر القراءات والتوجيهات الفورية.';
+      } else {
+        el.standbyBanner.classList.add('hidden');
+      }
+
+      // قيم النبض والنسبة المئوية
+      if (isStandby || sc.bpm === null) {
+        el.bpmValue.textContent = '--';
+        el.hrPercentValue.textContent = '--%';
+        el.hrPercentBar.style.width = '0%';
+        el.hrPercentBar.className = 'h-full rounded-full bg-slate-400 transition-all duration-300';
+        el.severityPill.textContent = 'في الانتظار';
+        el.severityPill.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
+        el.headerHeartIcon.style.setProperty('--beat-duration', '1.4s');
+      } else {
+        const pct = computeHrPercent(sc.bpm);
+        el.bpmValue.textContent = String(sc.bpm);
+        el.hrPercentValue.textContent = `${pct}%`;
+        el.hrPercentBar.style.width = `${pct}%`;
+
+        const beatSec = Math.max(0.32, Math.min(1.5, 60 / sc.bpm));
+        el.headerHeartIcon.style.setProperty('--beat-duration', `${beatSec.toFixed(2)}s`);
+
+        if (sc.severityColor === 'emerald') {
+          el.hrPercentBar.className = 'h-full rounded-full bg-emerald-500 transition-all duration-300';
+          el.severityPill.textContent = 'طبيعي (Normal)';
+          el.severityPill.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        } else if (sc.severityColor === 'amber') {
+          el.hrPercentBar.className = 'h-full rounded-full bg-amber-500 transition-all duration-300';
+          el.severityPill.textContent = sc.severity;
+          el.severityPill.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+        } else if (sc.severityColor === 'orange') {
+          el.hrPercentBar.className = 'h-full rounded-full bg-orange-500 transition-all duration-300';
+          el.severityPill.textContent = sc.severity;
+          el.severityPill.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-orange-50 text-orange-800 border border-orange-200';
+        } else {
+          el.hrPercentBar.className = 'h-full rounded-full bg-rose-600 transition-all duration-300';
+          el.severityPill.textContent = sc.severity;
+          el.severityPill.className = 'text-xs font-extrabold px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-300';
+        }
+      }
+
+      // القراءات الخام والجهد وحالة الأقطاب
+      el.rawValue.textContent = isStandby ? '0' : String(sc.raw);
+      el.voltValue.textContent = isStandby ? '0.00V' : `${Number(sc.volt).toFixed(2)}V`;
+      el.leadsStateText.textContent = `${sc.loPlus} / ${sc.loMinus}`;
+      el.leadsStateText.className = (sc.loPlus || sc.loMinus)
+        ? 'text-sm sm:text-base font-extrabold text-amber-600 mt-0.5'
+        : 'text-sm sm:text-base font-extrabold text-emerald-700 mt-0.5';
+
+      // المربعان الأساسيان: المرض المتوقع والمطلوب فعله الآن
+      el.rangeBadge.textContent = `نطاق القراءة: ${sc.rangeLabel}`;
+      el.urgencyBadge.textContent = `مستوى التصرف: ${sc.severity}`;
+      el.expectedConditionTitle.textContent = sc.conditionTitle;
+      el.expectedConditionSub.textContent = sc.conditionSub;
+      el.expectedConditionDesc.textContent = sc.conditionDesc;
+      el.arrestRiskText.textContent = sc.arrestRisk;
+      el.actionTitle.textContent = sc.actionTitle;
+      el.activeCodeTag.textContent = `STATE: ${sc.shortTag}`;
+
+      // تلوين مربع السكتة القلبية حسب الخطورة
+      if (sc.id === 'vf_arrest') {
+        el.arrestRiskBanner.className = 'mt-4 rounded-2xl bg-rose-100/90 border border-rose-300 p-3 text-xs text-rose-950 font-bold';
+        el.conditionBox.className = 'rounded-3xl bg-rose-50/40 border-2 border-rose-400 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300';
+        el.actionBox.className = 'rounded-3xl bg-rose-50/30 border-2 border-rose-400 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300';
+      } else if (sc.severityColor === 'rose') {
+        el.arrestRiskBanner.className = 'mt-4 rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-900 font-semibold';
+        el.conditionBox.className = 'rounded-3xl bg-white border-2 border-rose-300 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300';
+        el.actionBox.className = 'rounded-3xl bg-white border-2 border-rose-300 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300';
+      } else if (sc.severityColor === 'orange' || sc.severityColor === 'amber') {
+        el.arrestRiskBanner.className = 'mt-4 rounded-2xl bg-amber-50/80 border border-amber-200 p-3 text-xs text-amber-950';
+        el.conditionBox.className = 'rounded-3xl bg-white border-2 border-amber-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300';
+        el.actionBox.className = 'rounded-3xl bg-white border-2 border-amber-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300';
+      } else {
+        el.arrestRiskBanner.className = 'mt-4 rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600';
+        el.conditionBox.className = 'rounded-3xl bg-white border-2 border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300';
+        el.actionBox.className = 'rounded-3xl bg-white border-2 border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between transition-colors duration-300';
+      }
+
+      // خطوات التصرف
+      el.actionStepsList.innerHTML = '';
+      sc.actionSteps.forEach((step) => {
+        const li = document.createElement('li');
+        li.textContent = step;
+        el.actionStepsList.appendChild(li);
+      });
+
+      // تحديث فروع الـ ECG
+      renderEcgBranches(sc);
+
+      // تحديث تسمية الجراف
+      el.chartModeLabel.textContent = isStandby
+        ? 'وضع الاستعداد (No Signal)'
+        : `${sc.shortTag} • ${sc.bpm} BPM (${computeHrPercent(sc.bpm)}%)`;
+    }
+
+    // إضافة سطر إلى مربع السيريال الجانبي
+    function appendSerialLine(line) {
+      if (state.serialPaused) return;
+      state.serialLines.push(line);
+      if (state.serialLines.length > 90) {
+        state.serialLines.shift();
+      }
+      el.serialOutput.innerHTML = state.serialLines
+        .map((l) => {
+          if (l.includes('VF') || l.includes('STEMI') || l.includes('VT')) {
+            return `<div class="text-rose-400 font-bold">${escapeHtml(l)}</div>`;
+          }
+          if (l.includes('AFib') || l.includes('FLUTTER') || l.includes('BRADY') || l.includes('PVC') || l.includes('PAC')) {
+            return `<div class="text-amber-300">${escapeHtml(l)}</div>`;
+          }
+          return `<div>${escapeHtml(l)}</div>`;
+        })
+        .join('');
+      el.serialOutput.scrollTop = el.serialOutput.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    // توليد سطر سيريال دوري يحاكي قراءة STM32 كل 450ms
+    setInterval(() => {
+      if (!state.connected) return;
+      const sc = getCurrentScenario();
+      const t = Math.round(performance.now());
+      if (sc.id === 'standby' || sc.leadsOff) {
+        appendSerialLine(`${t} | LO+=1 LO-=1 | RAW=0 | V=0.00 | STANDBY`);
+        return;
+      }
+      const jitter = Math.floor((Math.random() - 0.5) * 35);
+      const rawNow = Math.max(200, Math.min(4050, sc.raw + jitter));
+      const voltNow = ((rawNow / 4095) * 3.3).toFixed(2);
+      const pct = computeHrPercent(sc.bpm);
+      appendSerialLine(`${t} | LO+=${sc.loPlus} LO-=${sc.loMinus} | RAW=${rawNow} | V=${voltNow} | BPM=${sc.bpm} (${pct}%) | ${sc.shortTag}`);
+    }, 450);
+
+    // تحليل سطر سيريال مُدخل يدوياً من المستخدم وتحديث السيناريو فوراً
+    el.serialInjectForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = el.serialInjectInput.value.trim();
+      if (!text) return;
+      state.connected = true;
+      appendSerialLine(`[RX] ${text}`);
+
+      const upper = text.toUpperCase();
+      const bpmMatch = upper.match(/BPM\s*=?\s*(\d{2,3})/);
+      if (upper.includes('LEADS_OFF') || upper.includes('LO+=1') || upper.includes('LO-=1')) {
+        state.currentScenarioId = 'standby';
+      } else if (upper.includes('VF') || upper.includes('ARREST')) {
+        state.currentScenarioId = 'vf_arrest';
+      } else if (upper.includes('STEMI') || upper.includes('ST=HIGH')) {
+        state.currentScenarioId = 'stemi_alert';
+      } else if (upper.includes('VT')) {
+        state.currentScenarioId = 'vt';
+      } else if (upper.includes('FLUTTER')) {
+        state.currentScenarioId = 'atrial_flutter';
+      } else if (upper.includes('AFIB')) {
+        state.currentScenarioId = 'afib';
+      } else if (upper.includes('PVC') || upper.includes('PAC')) {
+        state.currentScenarioId = 'pacs_pvcs';
+      } else if (bpmMatch) {
+        const val = parseInt(bpmMatch[1], 10);
+        if (val < 60) state.currentScenarioId = 'bradycardia';
+        else if (val <= 100) state.currentScenarioId = 'normal';
+        else if (val <= 150) state.currentScenarioId = 'afib';
+        else state.currentScenarioId = 'vt';
+      }
+      renderAll();
+      el.serialInjectInput.value = '';
+    });
+
+    // رسم الجراف الحي لموجة ECG على Canvas متجاوب
+    function resizeCanvas() {
+      const rect = el.canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      el.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      el.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    }
+
+    function sampleEcgWave(sc, tSec) {
+      const isStandby = !state.connected || sc.id === 'standby' || sc.leadsOff;
+      if (isStandby) {
+        return (Math.random() - 0.5) * 0.04;
+      }
+
+      const bpm = sc.bpm || 75;
+      const beatPeriod = 60 / bpm;
+      let phase = (tSec % beatPeriod) / beatPeriod; // 0 .. 1 داخل الدورة القلبية
+
+      if (sc.id === 'vf_arrest') {
+        // فوضى نبض بطيني (VF)
+        return (
+          Math.sin(tSec * 28) * 0.55 +
+          Math.cos(tSec * 43) * 0.35 +
+          (Math.random() - 0.5) * 0.25
+        );
+      }
+
+      if (sc.id === 'afib') {
+        // عدم انتظام في الإيقاع مع ارتعاش خط الأساس
+        phase = ((tSec * 1.17 + Math.sin(tSec * 3.1) * 0.14) % beatPeriod) / beatPeriod;
+      }
+
+      let y = 0;
+      // موجة P
+      if (phase > 0.12 && phase < 0.22 && sc.id !== 'afib') {
+        const u = (phase - 0.12) / 0.10;
+        y += Math.sin(u * Math.PI) * 0.22;
+      }
+      // موجة Q (هبوط طفيف)
+      if (phase >= 0.26 && phase < 0.29) {
+        y -= 0.18;
+      }
+      // موجة R (ذروة حادة)
+      if (phase >= 0.29 && phase < 0.34) {
+        const u = (phase - 0.29) / 0.05;
+        y += Math.sin(u * Math.PI) * ((sc.id === 'vt') ? 1.05 : 0.92);
+      }
+      // موجة S
+      if (phase >= 0.34 && phase < 0.38) {
+        y -= 0.26;
+      }
+      // مقطع ST وموجة T
+      if (phase >= 0.38 && phase < 0.62) {
+        const u = (phase - 0.38) / 0.24;
+        const stShift = sc.stElevation ? 0.34 : (sc.stWarning ? 0.08 : 0);
+        y += stShift + Math.sin(u * Math.PI) * 0.32;
+      }
+
+      // ضوضاء خفيفة واقعية
+      y += (Math.random() - 0.5) * 0.04;
+      return y;
+    }
+
+    function animateGraph(nowMs) {
+      const sc = getCurrentScenario();
+      const isStandby = !state.connected || sc.id === 'standby' || sc.leadsOff;
+      const yVal = sampleEcgWave(sc, nowMs / 1000);
+
+      state.ecgHistory.push(yVal);
+      const maxPoints = 320;
+      if (state.ecgHistory.length > maxPoints) {
+        state.ecgHistory.shift();
+      }
+
+      const ctx = el.canvas.getContext('2d');
+      const w = el.canvas.width;
+      const h = el.canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // شبكة خلفية طبية دقيقة
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.lineWidth = 1;
+      const stepX = Math.max(16, w / 24);
+      const stepY = Math.max(16, h / 10);
+      for (let x = 0; x <= w; x += stepX) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= h; y += stepY) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      // خط الأساس الأوسط
+      const midY = h * 0.55;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(0, midY);
+      ctx.lineTo(w, midY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // رسم موجة ECG
+      if (state.ecgHistory.length > 1) {
+        let strokeColor = '#34d399'; // أخضر طبيعي
+        if (isStandby) strokeColor = '#94a3b8';
+        else if (sc.severityColor === 'rose') strokeColor = '#f43f5e';
+        else if (sc.severityColor === 'orange' || sc.severityColor === 'amber') strokeColor = '#fbbf24';
+
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = Math.max(2, w / 360);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+
+        const amp = h * 0.34;
+        for (let i = 0; i < state.ecgHistory.length; i++) {
+          const px = (i / (maxPoints - 1)) * w;
+          const py = midY - state.ecgHistory[i] * amp;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+
+      requestAnimationFrame(animateGraph);
+    }
+
+    // أزرار التحكم بالاتصال والبلوتوث والأقطاب
+    el.btnConnect.addEventListener('click', () => {
+      state.connected = true;
+      if (state.currentScenarioId === 'standby') {
+        state.currentScenarioId = 'normal';
+      }
+      appendSerialLine('[SYSTEM] Connected to STM32 telemetry stream.');
+      renderAll();
+    });
+
+    el.btnDisconnect.addEventListener('click', () => {
+      state.connected = false;
+      appendSerialLine('[SYSTEM] Disconnected from device.');
+      renderAll();
+    });
+
+    el.btnToggleLeads.addEventListener('click', () => {
+      state.connected = true;
+      if (state.currentScenarioId === 'standby') {
+        state.currentScenarioId = 'normal';
+      } else {
+        state.currentScenarioId = 'standby';
+      }
+      renderAll();
+    });
+
+    el.btnQuickAttach.addEventListener('click', () => {
+      state.connected = true;
+      state.currentScenarioId = 'normal';
+      appendSerialLine('[LEADS] Electrodes attached — active reading started.');
+      renderAll();
+    });
+
+    el.btnPauseSerial.addEventListener('click', () => {
+      state.serialPaused = !state.serialPaused;
+      el.btnPauseSerial.textContent = state.serialPaused ? 'استئناف' : 'إيقاف مؤقت';
+    });
+
+    el.btnClearSerial.addEventListener('click', () => {
+      state.serialLines = [];
+      el.serialOutput.innerHTML = '';
+    });
+
+    el.btnClearGraph.addEventListener('click', () => {
+      state.ecgHistory = [];
+    });
+
+    // نافذة البلوتوث (Web Bluetooth BLE + البلوتوث الداخلي)
+    function openBtModal() {
+      el.btModal.classList.remove('hidden');
+      el.btModal.classList.add('flex');
+      el.btToastMessage.textContent = '';
+
+      if (navigator.bluetooth) {
+        el.btStatusBox.innerHTML =
+          '<span class="font-bold text-emerald-700">✓ متصفحك يدعم Web Bluetooth (BLE):</span> يمكنك البحث مباشرة عن أجهزة BLE القريبة أو تفعيل وضع البلوتوث الداخلي.';
+      } else {
+        el.btStatusBox.innerHTML =
+          '<span class="font-bold text-amber-700">ملاحظة:</span> هذا المتصفح لا يفعّل Web Bluetooth مباشرة؛ يمكنك استخدام وضع البلوتوث الداخلي/الكلاسيكي وإرسال القراءات عبر مربع السيريال.';
+      }
+    }
+
+    function closeBtModal() {
+      el.btModal.classList.add('hidden');
+      el.btModal.classList.remove('flex');
+    }
+
+    el.btnBluetooth.addEventListener('click', openBtModal);
+    el.btnCloseBtModal.addEventListener('click', closeBtModal);
+    el.btModal.addEventListener('click', (e) => {
+      if (e.target === el.btModal) closeBtModal();
+    });
+
+    el.btnBleScan.addEventListener('click', async () => {
+      try {
+        if (!navigator.bluetooth) {
+          el.btToastMessage.textContent = 'Web Bluetooth غير مدعوم في هذا المتصفح؛ جرّب Chrome/Edge على سطح المكتب أو أندرويد.';
+          return;
+        }
+        el.btToastMessage.textContent = 'جاري فتح نافذة البحث عن أجهزة البلوتوث (BLE)...';
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: ['battery_service']
+        });
+        state.connected = true;
+        state.bluetoothMode = `BLE: ${device.name || 'جهاز بلوتوث'}`;
+        el.btToastMessage.textContent = `تم اختيار الجهاز: ${device.name || 'جهاز BLE'} (${device.id})`;
+        appendSerialLine(`[BT-BLE] Selected device: ${device.name || 'Unknown'}`);
+        renderAll();
+      } catch (err) {
+        el.btToastMessage.textContent = `تم إلغاء أو تعذر الاتصال المباشر: ${err.message || err}`;
+      }
+    });
+
+    el.btnInternalBtGuide.addEventListener('click', () => {
+      state.connected = true;
+      state.bluetoothMode = 'البلوتوث الداخلي (SPP / Serial)';
+      el.btToastMessage.textContent = 'تم تفعيل وضع البلوتوث الداخلي في المنصة — يمكنك إرسال قراءات السيريال مباشرة من مربع السيريال.';
+      appendSerialLine('[BT-INTERNAL] Internal / Classic Bluetooth bridge mode enabled.');
+      renderAll();
+    });
+
+    el.btnCopyBtCode.addEventListener('click', () => {
+      const codeText = el.stm32BtSnippet.textContent;
+      const temp = document.createElement('textarea');
+      temp.value = codeText;
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        el.btnCopyBtCode.textContent = 'تم النسخ ✓';
+        setTimeout(() => {
+          el.btnCopyBtCode.textContent = 'نسخ كود إرسال البلوتوث لـ STM32';
+        }, 1800);
+      } catch (e) {
+        el.btnCopyBtCode.textContent = 'تعذر النسخ';
+      }
+      document.body.removeChild(temp);
+    });
+
+    // تهيئة الصفحة عند التحميل
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('load', () => {
+      buildScenarioUI();
+      resizeCanvas();
+      renderAll();
+      appendSerialLine('[INIT] Nabdh Clinic Telemetry ready (115200 baud).');
+      appendSerialLine('[STANDBY] Waiting for electrode contact on body...');
+      requestAnimationFrame(animateGraph);
+    });
+  </script>
+</body>
+</html>
